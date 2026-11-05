@@ -8,7 +8,7 @@ export function markdownReport(alerts, { files = [], totals = {}, aiUsed = false
     '# Security Sentinel report',
     '',
     `Scanned ${files.map((f) => `\`${f}\``).join(', ') || 'live input'}: ${totals.lines ?? 0} lines, ${totals.events ?? 0} security events, ${alerts.length} alerts.`,
-    aiUsed ? 'Explanations were written by Claude from each alert and its evidence. Check them before acting on them.' : 'AI explanations were off for this run.',
+    aiUsed ? aiNote(alerts) : 'AI explanations were off for this run.',
     '',
   ];
   if (alerts.length === 0) {
@@ -38,12 +38,21 @@ export function markdownReport(alerts, { files = [], totals = {}, aiUsed = false
       lines.push(`**Suggested fix.** ${e.suggestedFix}`, '');
       if (e.nextSteps.length) lines.push('**Next steps:**', '', ...e.nextSteps.map((step, i) => `${i + 1}. ${step}`), '');
       if (e.suspiciousTextInEvidence) lines.push('> The evidence contains text that looks like instructions, which is itself a sign of an attack.', '');
+      if (alert.ai.model) lines.push(`_Answered by \`${cell(alert.ai.model)}\`._`, '');
     } else if (alert.ai?.error) {
       lines.push(`_No explanation: ${alert.ai.error}_`, '');
     }
     lines.push('<details><summary>Evidence</summary>', '', '```json', JSON.stringify(alert.evidence, null, 2).replace(/`/g, "'"), '```', '', '</details>', '');
   }
   return lines.join('\n');
+}
+
+// Names the models that actually answered, which may not be the one asked for
+// when a router chooses.
+function aiNote(alerts) {
+  const models = [...new Set(alerts.map((alert) => alert.ai?.model).filter(Boolean))];
+  const by = models.length ? `by ${models.map((m) => `\`${cell(m)}\``).join(', ')}` : 'by an AI model';
+  return `Explanations were written ${by} from each alert and its evidence. They are a second opinion: check them before acting on them.`;
 }
 
 // Keeps attacker-controlled text from breaking the table or adding Markdown.

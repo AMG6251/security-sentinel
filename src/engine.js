@@ -57,6 +57,7 @@ export class Sentinel {
         lastSeen: now,
         count: facts.count,
         summary: rule.summary(facts),
+        servers: serversOf(events, previous.servers),
         evidence: events.slice(-MAX_EVIDENCE).map(strip),
       });
       return null;
@@ -71,13 +72,19 @@ export class Sentinel {
       lastSeen: now,
       count: facts.count,
       summary: rule.summary(facts),
-      servers: [...new Set(events.map((e) => e.serverId).filter(Boolean))],
+      servers: serversOf(events, stillOpen ? previous.servers : []),
       evidence: events.slice(-MAX_EVIDENCE).map(strip),
       escalated: Boolean(stillOpen),
       previousSeverity: stillOpen ? previous.severity : null,
     };
     this.open.set(slot, alert);
     return { ...alert, time: iso(now), firstSeen: iso(alert.firstSeen), lastSeen: iso(now) };
+  }
+
+  // The servers behind every other open alert about this address.
+  serversFor(ip) {
+    const alerts = [...this.open.values()].filter((alert) => alert.key === ip && alert.rule !== this.multiVector.id);
+    return serversOf([], alerts.flatMap((alert) => alert.servers));
   }
 
   noteRuleHit(ip, ruleId, at, raised) {
@@ -91,6 +98,7 @@ export class Sentinel {
     const previous = this.open.get(slot);
     if (previous && at - previous.lastSeen <= rule.windowMs) {
       Object.assign(previous, {
+        servers: this.serversFor(ip),
         lastSeen: at,
         count: hits.length,
         summary: rule.summary({ key: ip, rules }),
@@ -108,7 +116,7 @@ export class Sentinel {
       lastSeen: at,
       count: hits.length,
       summary: rule.summary({ key: ip, rules }),
-      servers: [],
+      servers: this.serversFor(ip),
       evidence: rules.map((id) => ({ rule: id })),
       escalated: false,
     };
@@ -121,6 +129,12 @@ export class Sentinel {
 export function scan(events) {
   const sentinel = new Sentinel();
   return [...events].sort((a, b) => a.at - b.at).flatMap((event) => sentinel.process(event));
+}
+
+// Every server that reported any event for this alert, including ones that have
+// since left the time window.
+function serversOf(events, earlier = []) {
+  return [...new Set([...earlier, ...events.map((e) => e.serverId).filter(Boolean)])].sort();
 }
 
 function describe(events, key, rule) {

@@ -8,10 +8,11 @@
 //   node src/cli.js --explain ...                   add an AI explanation to each alert (needs ANTHROPIC_API_KEY)
 //   node src/cli.js --explain --report report.md    also write a Markdown report
 //   node src/cli.js --explain --max-explanations=5  limit how many paid AI calls a run may make (default 20)
+//   node src/cli.js --explain --model=kr/claude-sonnet-5 ...   choose the model (or set SENTINEL_MODEL)
 import { appendFileSync, createReadStream, writeFileSync } from 'node:fs';
 import readline from 'node:readline';
 import { Sentinel } from './engine.js';
-import { AlertExplainer } from './explain.js';
+import { AlertExplainer, MODEL } from './explain.js';
 import { parseLine } from './parse.js';
 import { markdownReport } from './report.js';
 
@@ -33,8 +34,14 @@ const paint = (severity, text) => (useColor ? `\x1b[${COLORS[severity]}m${text}\
 
 let explainer = null;
 if (args.includes('--explain')) {
-  if (process.env.ANTHROPIC_API_KEY) explainer = new AlertExplainer({ maxExplanations });
-  else console.error('AI explanations are off: set ANTHROPIC_API_KEY to turn them on. The rules still run.');
+  const model = (args.find((a) => a.startsWith('--model=')) ?? '').slice(8) || process.env.SENTINEL_MODEL || MODEL;
+  if (process.env.ANTHROPIC_API_KEY) {
+    explainer = new AlertExplainer({ maxExplanations, model });
+    const via = process.env.ANTHROPIC_BASE_URL ? `through ${process.env.ANTHROPIC_BASE_URL}, asking for plain JSON` : 'from Anthropic';
+    console.error(`AI explanations: model ${model}, ${via}.`);
+  } else {
+    console.error('AI explanations are off: set ANTHROPIC_API_KEY to turn them on. The rules still run.');
+  }
 }
 
 const sentinel = new Sentinel();
@@ -74,6 +81,7 @@ function printExplanation(result) {
   wrap('Suggested fix', e.suggestedFix);
   e.nextSteps.forEach((step, i) => console.log(`      ${i + 1}. ${step}`));
   if (e.suspiciousTextInEvidence) console.log('    Warning: the evidence contains text that looks like instructions, a sign of an attack.');
+  if (result.model) console.log(`    (Answered by ${result.model}.)`);
 }
 
 const relatedTo = (alert, all) => all.filter((other) => other.id !== alert.id && other.key === alert.key);

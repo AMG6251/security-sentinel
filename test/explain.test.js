@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import Anthropic from '@anthropic-ai/sdk';
-import { AlertExplainer, MODEL, alertPrompt, describeError } from '../src/explain.js';
+import { AlertExplainer, MODEL, alertPrompt, defaultMode, describeError } from '../src/explain.js';
 import { markdownReport } from '../src/report.js';
 
 // These tests never call the real API. A fake client records each request and
@@ -51,7 +51,7 @@ const ALERT = {
 
 test('an alert is explained with the right model, cached instructions and a fallback', async () => {
   const client = fakeClient();
-  const result = await new AlertExplainer({ client }).explain(ALERT);
+  const result = await new AlertExplainer({ client, mode: 'structured' }).explain(ALERT);
   assert.equal(result.explanation.severity, 'high');
   assert.deepEqual(result.explanation.nextSteps, ['Check whether the address is your own load test.']);
   const { params, options } = client.calls[0];
@@ -89,7 +89,7 @@ test('related alerts about the same address are included', () => {
 
 test('the same alert is explained once, and a run stops at its limit', async () => {
   const client = fakeClient();
-  const explainer = new AlertExplainer({ client, maxExplanations: 2 });
+  const explainer = new AlertExplainer({ client, maxExplanations: 2, mode: 'structured' });
   await explainer.explain(ALERT);
   await explainer.explain(ALERT);
   assert.equal(client.calls.length, 1);
@@ -100,12 +100,61 @@ test('the same alert is explained once, and a run stops at its limit', async () 
 });
 
 test('failures and refusals give a message instead of stopping the scan', async () => {
-  const refused = await new AlertExplainer({ client: fakeClient({ stop_reason: 'refusal', parsed_output: null }) }).explain(ALERT);
+  const refused = await new AlertExplainer({ mode: 'structured', client: fakeClient({ stop_reason: 'refusal', parsed_output: null }) }).explain(ALERT);
   assert.match(refused.error, /declined/);
-  const failed = await new AlertExplainer({ client: fakeClient(new Error('offline')) }).explain(ALERT);
+  const failed = await new AlertExplainer({ mode: 'structured', client: fakeClient(new Error('offline')) }).explain(ALERT);
   assert.match(failed.error, /Could not reach/);
-  const empty = await new AlertExplainer({ client: fakeClient({ stop_reason: 'max_tokens', parsed_output: null }) }).explain(ALERT);
+  const empty = await new AlertExplainer({ mode: 'structured', client: fakeClient({ stop_reason: 'max_tokens', parsed_output: null }) }).explain(ALERT);
   assert.match(empty.error, /incomplete/);
+});
+
+// A fake router: answers each create() call with the next prepared text.
+function fakeRouter(texts, model = 'minimax-m2.5') {
+  const calls = [];
+  return {
+    calls,
+    messages: {
+      create: async (params) => {
+        calls.push(params);
+        return { stop_reason: 'end_turn', model, content: [{ type: 'text', text: texts[calls.length - 1] }] };
+      },
+    },
+  };
+}
+
+test('through a router, JSON in a code fence is found, checked and labeled with the real model', async () => {
+  const client = fakeRouter([`Here you go:\n\`\`\`json\n${JSON.stringify(GOOD)}\n\`\`\``]);
+  const result = await new AlertExplainer({ client, mode: 'plain-json', model: 'auto/claude-opus' }).explain(ALERT);
+  assert.equal(result.explanation.severity, 'high');
+  assert.equal(result.model, 'minimax-m2.5');
+  assert.equal(client.calls[0].model, 'auto/claude-opus');
+  assert.equal(client.calls[0].fallbacks, undefined); // Anthropic-only features aren't sent to a router.
+  assert.match(client.calls[0].system, /Reply with one JSON object and nothing else/);
+});
+
+test('through a router, a wrong answer is retried once, then reported as an error', async () => {
+  const fixed = fakeRouter(['OK.', JSON.stringify(GOOD)]);
+  const retried = await new AlertExplainer({ client: fixed, mode: 'plain-json' }).explain(ALERT);
+  assert.equal(retried.explanation.whatHappened, GOOD.what_happened);
+  assert.match(fixed.calls[1].messages.at(-1).content, /contained no JSON object/);
+
+  const wrong = fakeRouter([JSON.stringify({ ...GOOD, severity: 'extreme' }), '{"what_happened": "x"}']);
+  const failed = await new AlertExplainer({ client: wrong, mode: 'plain-json' }).explain(ALERT);
+  assert.match(failed.error, /didn't match the required format twice/);
+  assert.match(failed.error, /minimax-m2.5/);
+  assert.equal(wrong.calls.length, 2);
+});
+
+test('the report names the model that actually answered', async () => {
+  const result = await new AlertExplainer({ client: fakeRouter([JSON.stringify(GOOD)]), mode: 'plain-json' }).explain(ALERT);
+  const report = markdownReport([{ ...ALERT, ai: result }], { aiUsed: true });
+  assert.match(report, /written by `minimax-m2.5`/);
+  assert.match(report, /_Answered by `minimax-m2.5`._/);
+});
+
+test('a router is used only when ANTHROPIC_BASE_URL is set', () => {
+  assert.equal(defaultMode({}), 'structured');
+  assert.equal(defaultMode({ ANTHROPIC_BASE_URL: 'http://localhost:4000' }), 'plain-json');
 });
 
 test('a connection error names the address that was tried', () => {
@@ -114,7 +163,7 @@ test('a connection error names the address that was tried', () => {
 });
 
 test('the report escapes attacker text and includes the explanation', async () => {
-  const explanation = (await new AlertExplainer({ client: fakeClient() }).explain(ALERT)).explanation;
+  const explanation = (await new AlertExplainer({ mode: 'structured', client: fakeClient() }).explain(ALERT)).explanation;
   const report = markdownReport(
     [{ ...ALERT, key: 'evil|site`<script>', ai: { explanation } }],
     { files: ['samples/attack-run.log'], totals: { lines: 19, events: 19 }, aiUsed: true },

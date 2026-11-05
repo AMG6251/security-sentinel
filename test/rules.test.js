@@ -98,4 +98,7 @@ test('the real attack run sets off every rule it should, with the right counts',
   ]);
   assert.match(alerts.find((a) => a.rule === 'connection-flood').summary, /31 connections refused/);
   assert.match(alerts.find((a) => a.rule === 'multi-vector').summary, /4 different rules/);
+  // Servers that reported later events are included, not just the first one.
+  assert.deepEqual(alerts.find((a) => a.rule === 'request-flood').servers, ['server1', 'server2', 'server3']);
+  assert.deepEqual(alerts.find((a) => a.rule === 'multi-vector').servers, ['balancer', 'server1', 'server2', 'server3']);
 });
