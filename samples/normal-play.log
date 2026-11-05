@@ -1,0 +1,4 @@
+﻿server2-1  | QuizArena is running at http://localhost:3000 (shared event log, AI quizzes off (no ANTHROPIC_API_KEY), real client addresses from the balancer)
+balancer-1  | Load balancer on port 3000, sharing traffic across 3 servers
+server3-1   | QuizArena is running at http://localhost:3000 (shared event log, AI quizzes off (no ANTHROPIC_API_KEY), real client addresses from the balancer)
+server1-1   | QuizArena is running at http://localhost:3000 (shared event log, AI quizzes off (no ANTHROPIC_API_KEY), real client addresses from the balancer)

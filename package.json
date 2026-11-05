@@ -1,0 +1,20 @@
+{
+  "name": "security-sentinel",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Detection rules that find attacks in QuizArena's security logs",
+  "type": "module",
+  "bin": {
+    "sentinel": "src/cli.js"
+  },
+  "scripts": {
+    "scan": "node src/cli.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "socket.io-client": "^4.8.4"
+  }
+}
