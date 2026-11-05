@@ -4,17 +4,18 @@ Detection rules that read [QuizArena](https://github.com/AMG6251/quizarena)'s se
 
 QuizArena already blocks each request it refuses. Security Sentinel answers a different question: **is someone attacking on purpose, and are they keeping at it?** One wrong game code is a typo. Ten in a row, then reconnecting to try ten more, is an attacker.
 
-This is stages 4 and 5 of the project. Stage 3, the security audit that added QuizArena's protections and security logs, is in QuizArena's [`docs/security-audit.md`](https://github.com/AMG6251/quizarena/blob/main/docs/security-audit.md).
+This is stages 4 and 5 of the project: the detection rules (Stage 4), and optional AI explanations of each alert (Stage 5). Stage 3, the security audit that added QuizArena's protections and security logs, is in QuizArena's [`docs/security-audit.md`](https://github.com/AMG6251/quizarena/blob/main/docs/security-audit.md).
 
 ## Run it
 
-You need [Node.js](https://nodejs.org) version 20 or newer. The rules need nothing else.
-
-Scan the saved sample logs:
+You need [Node.js](https://nodejs.org) version 20 or newer.
 
 ```
+npm install
 node src/cli.js samples/attack-run.log
 ```
+
+That scans the saved sample logs.
 
 Watch a running QuizArena live (in QuizArena's folder, with its Docker setup running):
 
@@ -22,7 +23,26 @@ Watch a running QuizArena live (in QuizArena's folder, with its Docker setup run
 docker compose logs -f --no-log-prefix | node F:\SecuritySentinel\src\cli.js
 ```
 
-Options: `--json` prints one JSON alert per line, and `--out alerts.jsonl` also saves the alerts to a file.
+Options: `--json` prints one JSON alert per line, `--out alerts.jsonl` also saves the alerts to a file, and `--report report.md` writes a Markdown report.
+
+### AI explanations (optional)
+
+With the `ANTHROPIC_API_KEY` environment variable set, add `--explain` and Claude explains each alert:
+
+```
+node src/cli.js --explain --report report.md samples/attack-run.log
+```
+
+For each alert you get what most likely happened, the likely cause, when it could be harmless, the impact on this system, a second opinion on severity with a reason, a suggested fix that fits QuizArena, and next steps. Without a key, `--explain` says it's off and the rules run as normal.
+
+Each explanation is one paid API call. When scanning a saved file, each alert is explained once, in its final state. In live mode, each new or escalated alert is explained as it's raised. A run makes at most 20 calls, which you can change with `--max-explanations=5`.
+
+How it's kept safe and honest:
+- **The log data is untrusted.** Some fields, such as a website origin, are written by whoever sent the request, so an attacker can put text there that looks like instructions to the AI. The alert is sent inside tags, with control characters and angle brackets removed and each value cut to 300 characters, and Claude is told never to follow instructions in it. It reports such text as a sign of an attack instead. A test tries exactly this.
+- **The rules stay in charge.** The AI's severity is shown as a second opinion next to the rule's, never instead of it.
+- **The answer has a fixed shape.** Claude must return set fields, and the severity must be one of four values. Lengths are capped before anything is printed or written to the report.
+- **Background is given once and cached.** Claude gets a description of QuizArena and its protections (`src/context.js`) as a cached system prompt, so it can suggest fixes that fit this system rather than generic advice.
+- **The model is Claude Opus 5.5**, and if a safety check declines a security topic, the API retries on another model.
 
 Run the tests with `npm test`.
 
@@ -66,7 +86,11 @@ The first run on real logs found two problems in QuizArena itself, both now fixe
 | `src/parse.js` | Reads one line of QuizArena output, with or without Docker's prefix, and returns a security event or nothing. |
 | `src/rules.js` | The rules: what each one watches, its time window, and how it decides severity. |
 | `src/engine.js` | Runs every rule over the events in time order, raises and escalates alerts, and links rules into `multi-vector`. |
-| `src/cli.js` | The command: scans files or live input and prints alerts. |
+| `src/cli.js` | The command: scans files or live input, prints alerts, and adds explanations and reports when asked. |
+| `src/explain.js` | Stage 5: asks Claude to explain an alert, with the evidence cleaned first and the answer checked after. |
+| `src/context.js` | What Claude is told about QuizArena, its protections and the rules. |
+| `src/report.js` | Writes alerts and explanations as a Markdown report. |
+| `test/explain.test.js` | Tests explanations with a fake AI client, including an attempt to slip instructions in through the evidence. No key or money needed. |
 | `tools/simulate.js` | Plays normal games or runs attacks against a running QuizArena, to produce real logs. |
 | `test/rules.test.js` | Tests each rule on hand-made events, and the whole system on the real samples. |
 
@@ -75,5 +99,6 @@ The first run on real logs found two problems in QuizArena itself, both now fixe
 - **On one computer, every client has the same address.** Docker Desktop shows all connections from this computer as 172.18.0.1, so in the samples the attacker and the normal players share an address. The rules group by address correctly, but they can't be tested here with several real attackers. `distributed-guessing` is tested with hand-made events only.
 - **It only sees what QuizArena logs.** Normal play writes no security events, so the rules can't spot an attacker who stays under every limit, for example by guessing 9 codes per connection.
 - **Rules use fixed thresholds** chosen for a quiz game. A busy public deployment would need them measured against real traffic.
+- **AI explanations can be wrong.** They're written from the alert alone and should be checked before acting on them. The tests use a fake AI client, so they check how explanations are requested and handled, not how good they are.
 
 See `NOTES.md` for progress and next steps.

@@ -74,6 +74,7 @@ export class Sentinel {
       servers: [...new Set(events.map((e) => e.serverId).filter(Boolean))],
       evidence: events.slice(-MAX_EVIDENCE).map(strip),
       escalated: Boolean(stillOpen),
+      previousSeverity: stillOpen ? previous.severity : null,
     };
     this.open.set(slot, alert);
     return { ...alert, time: iso(now), firstSeen: iso(alert.firstSeen), lastSeen: iso(now) };
