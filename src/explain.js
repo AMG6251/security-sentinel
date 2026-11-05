@@ -58,7 +58,7 @@ export class AlertExplainer {
         { headers: { 'anthropic-beta': 'server-side-fallback-2026-07-01' } },
       );
     } catch (error) {
-      return { error: describeError(error) };
+      return { error: describeError(error, this.client.baseURL) };
     }
 
     if (response.stop_reason === 'refusal') return { error: 'The AI declined to explain this alert.' };
@@ -119,9 +119,14 @@ function tidy(output) {
   };
 }
 
-function describeError(error) {
+// Connection errors name the address that was tried, because the usual cause is
+// ANTHROPIC_BASE_URL pointing at a proxy that isn't running.
+export function describeError(error, baseURL = 'the AI service') {
+  if (error instanceof Anthropic.APIConnectionError) {
+    return `Could not connect to ${baseURL}. Check your internet connection, and if ANTHROPIC_BASE_URL is set, that the service it names is running.`;
+  }
   if (error instanceof Anthropic.AuthenticationError) return 'The API key was rejected.';
   if (error instanceof Anthropic.RateLimitError) return 'The AI service is rate limiting requests. Try again later.';
-  if (error instanceof Anthropic.APIError) return `The AI service returned an error (${error.status}).`;
-  return 'Could not reach the AI service.';
+  if (error instanceof Anthropic.APIError) return `The AI service returned an error (${error.status ?? 'no status'}): ${String(error.message).slice(0, 200)}`;
+  return `Could not reach ${baseURL}.`;
 }

@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
-import { AlertExplainer, MODEL, alertPrompt } from '../src/explain.js';
+import Anthropic from '@anthropic-ai/sdk';
+import { AlertExplainer, MODEL, alertPrompt, describeError } from '../src/explain.js';
 import { markdownReport } from '../src/report.js';
 
 // These tests never call the real API. A fake client records each request and
@@ -105,6 +106,11 @@ test('failures and refusals give a message instead of stopping the scan', async 
   assert.match(failed.error, /Could not reach/);
   const empty = await new AlertExplainer({ client: fakeClient({ stop_reason: 'max_tokens', parsed_output: null }) }).explain(ALERT);
   assert.match(empty.error, /incomplete/);
+});
+
+test('a connection error names the address that was tried', () => {
+  const error = new Anthropic.APIConnectionError({ message: 'Connection error.' });
+  assert.match(describeError(error, 'http://localhost:4000'), /Could not connect to http:\/\/localhost:4000.*ANTHROPIC_BASE_URL/);
 });
 
 test('the report escapes attacker text and includes the explanation', async () => {
