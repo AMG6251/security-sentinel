@@ -1,7 +1,5 @@
 # Project notes
 
-Read this first at the start of each session. Update it at the end.
-
 ## Goal
 
 Security Sentinel is the second project, stages 4 and 5 of the plan in QuizArena's `NOTES.md`.
@@ -20,7 +18,3 @@ Security Sentinel is the second project, stages 4 and 5 of the plan in QuizArena
 - Stage 5 explanations are optional (`--explain`, needs `ANTHROPIC_API_KEY`). The AI's severity is a second opinion and never replaces the rule's. Log fields are treated as attacker-controlled: cleaned, shortened and sent inside tags.
 - Claude gets a fixed description of QuizArena (`src/context.js`) as a cached system prompt. Keep it in step with QuizArena's `docs/security-audit.md`.
 - With `ANTHROPIC_BASE_URL` set, explanations go through that AI router and ask for JSON in words. Every answer is labeled with the model that actually wrote it.
-
-## Next
-
-- Make both repos public.
